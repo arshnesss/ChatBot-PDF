@@ -1,0 +1,179 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>RAG PDF Chatbot</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <style>
+    body { background-color: #0f172a; color: white; font-family: 'Inter', sans-serif; }
+    #chatHistory {
+      height: 400px; overflow-y: auto; border: 1px solid #334155;
+      border-radius: 0.75rem; padding: 1rem; background-color: #1e293b;
+      scroll-behavior: smooth;
+    }
+    .message { margin: 0.75rem 0; padding: 0.75rem; border-radius: 0.5rem; animation: fadeIn 0.4s ease; }
+    .user { background-color: #2563eb; text-align: right; }
+    .bot { background-color: #475569; text-align: left; }
+    @keyframes fadeIn {
+      from { opacity: 0; transform: translateY(10px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+  </style>
+</head>
+<body class="flex flex-col items-center justify-center min-h-screen space-y-4">
+
+  <h1 class="text-3xl font-bold text-blue-400">📄 RAG PDF Chatbot</h1>
+
+  <div id="statusIndicator" class="px-4 py-2 rounded-full bg-red-600 text-white text-sm font-semibold transition-all duration-300">
+    Checking backend...
+  </div>
+
+  <!-- File Upload -->
+  <div class="flex flex-col items-center space-y-3">
+    <label for="pdfFile" class="cursor-pointer bg-blue-600 hover:bg-blue-700 px-5 py-2 rounded-lg font-semibold text-white transition-all">
+      Choose PDF
+    </label>
+    <input type="file" id="pdfFile" accept=".pdf" class="hidden" />
+    <div id="uploadStatus" class="text-green-400 text-sm hidden">✅ PDF Uploaded Successfully!</div>
+
+    <div id="loadingBar" class="hidden w-64 h-2 bg-gray-600 rounded-full overflow-hidden">
+      <div id="progressBar" class="h-full bg-blue-500 w-0 transition-all duration-700"></div>
+    </div>
+  </div>
+
+  <!-- Chat Section -->
+  <div id="chatHistory" class="w-full max-w-2xl mb-2"></div>
+
+  <!-- Input Section -->
+  <div class="w-full max-w-2xl flex items-center space-x-2">
+    <input id="userInput" type="text" placeholder="Ask something about your PDF..."
+      class="flex-grow px-4 py-2 rounded-lg bg-gray-800 border border-gray-700 focus:outline-none focus:ring-2 focus:ring-blue-500 text-white"
+      disabled />
+    <button id="sendButton"
+      class="bg-blue-600 hover:bg-blue-700 px-4 py-2 rounded-lg font-semibold disabled:bg-gray-500 transition-colors"
+      disabled>Send</button>
+  </div>
+
+  <script>
+    document.addEventListener("DOMContentLoaded", () => {
+      const BACKEND_URL = "http://127.0.0.1:8000";
+      let isProcessing = false;
+
+      const els = {
+        pdfFile: document.getElementById('pdfFile'),
+        uploadStatus: document.getElementById('uploadStatus'),
+        loadingBar: document.getElementById('loadingBar'),
+        progressBar: document.getElementById('progressBar'),
+        statusIndicator: document.getElementById('statusIndicator'),
+        chatHistory: document.getElementById('chatHistory'),
+        userInput: document.getElementById('userInput'),
+        sendButton: document.getElementById('sendButton')
+      };
+
+      // ✅ Update Status UI
+      function updateStatus(ready, message, color) {
+        els.statusIndicator.textContent = message;
+        els.statusIndicator.className = `px-4 py-2 rounded-full text-white font-semibold transition-all duration-300 ${color}`;
+        els.userInput.disabled = !ready;
+        els.sendButton.disabled = !ready;
+      }
+
+      // ✅ Backend Status Check
+      async function checkBackend() {
+        try {
+          const res = await fetch(`${BACKEND_URL}/status`);
+          if (res.ok) {
+            const data = await res.json();
+            if (data.rag_initialized) {
+              updateStatus(true, "✅ RAG Ready (Ask Anything)", "bg-green-600");
+            } else {
+              updateStatus(true, "🟡 Backend Ready (Upload PDF)", "bg-yellow-500");
+            }
+          } else {
+            updateStatus(false, "❌ Backend Offline", "bg-red-600");
+          }
+        } catch {
+          updateStatus(false, "❌ Backend Offline", "bg-red-600");
+        }
+      }
+
+      setInterval(checkBackend, 5000);
+      checkBackend();
+
+      // ✅ File Upload Logic
+      async function handleFileUpload(e) {
+        const file = e.target.files[0];
+        if (!file) return;
+
+        els.loadingBar.classList.remove("hidden");
+        els.uploadStatus.classList.add("hidden");
+        els.progressBar.style.width = "40%";
+
+        const formData = new FormData();
+        formData.append("file", file);
+
+        try {
+          const res = await fetch(`${BACKEND_URL}/upload`, {
+            method: "POST",
+            body: formData
+          });
+          if (!res.ok) throw new Error(`Upload failed: ${res.status}`);
+
+          els.progressBar.style.width = "100%";
+          els.uploadStatus.textContent = `✅ ${file.name} uploaded successfully!`;
+          els.uploadStatus.classList.remove("hidden");
+
+          updateStatus(true, "✅ RAG Ready (Ask Anything)", "bg-green-600");
+          setTimeout(() => els.loadingBar.classList.add("hidden"), 1000);
+        } catch (err) {
+          console.error(err);
+          updateStatus(false, "❌ Upload Failed", "bg-red-600");
+        }
+      }
+
+      // ✅ Send Message
+      async function sendMessage() {
+        const text = els.userInput.value.trim();
+        if (!text) return;
+        appendMessage("user", text);
+        els.userInput.value = "";
+        isProcessing = true;
+        updateStatus(false, "Processing...", "bg-yellow-500");
+
+        try {
+          const res = await fetch(`${BACKEND_URL}/ask`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ question: text })
+          });
+          if (!res.ok) throw new Error(`Server error ${res.status}`);
+          const data = await res.json();
+          appendMessage("bot", data.answer);
+        } catch {
+          appendMessage("bot", "⚠️ Error fetching response.");
+        } finally {
+          isProcessing = false;
+          updateStatus(true, "✅ RAG Ready (Ask Anything)", "bg-green-600");
+        }
+      }
+
+      // ✅ Add Message
+      function appendMessage(sender, text) {
+        const div = document.createElement("div");
+        div.className = `message ${sender}`;
+        div.textContent = text;
+        els.chatHistory.appendChild(div);
+        els.chatHistory.scrollTop = els.chatHistory.scrollHeight;
+      }
+
+      // ✅ Event Listeners
+      els.pdfFile.addEventListener("change", handleFileUpload);
+      els.sendButton.addEventListener("click", sendMessage);
+      els.userInput.addEventListener("keypress", e => {
+        if (e.key === "Enter") sendMessage();
+      });
+    });
+  </script>
+</body>
+</html>
