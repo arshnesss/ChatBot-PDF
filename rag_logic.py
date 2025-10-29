@@ -52,3 +52,21 @@ def create_rag_chain(pdf_path: str):
 
 
 qa_chain = None
+
+
+# What this page does basically,
+
+# When a PDF is uploaded, this code:
+# Loads the PDF
+# Splits it into smaller chunks (for better AI retrieval)
+# Converts each chunk into numerical embeddings
+# Stores those embeddings in a vector database (FAISS)
+# Creates a RAG pipeline that:
+# Finds the top relevant chunks for a question
+# Sends them + the question to an LLM (Groq + Llama 3.1)
+# Returns a context-aware answer
+
+
+loader here is an instance (object) of the PyPDFLoader class
+documents becomes a list of Document objects, where each page of the PDF becomes one Document. 
+vector_store is an instance of the database that holds the embeddings for all the text chunks created from the PDF.

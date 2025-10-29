@@ -89,3 +89,9 @@ async def ask_question(query: Query):
 if __name__ == "__main__":
     print("🚀 RAG Server starting. Ensure GROQ_API_KEY is set.")
     uvicorn.run(app, host="0.0.0.0", port=8000)
+
+
+# fastAPI if a framework and uvicorn is a web server on which fastAPI apps run just like express and nodejs
+# we use fastAPI to create our apps which then run on uvicorn server on the port set by the 
+
+#qa_chain is a variable that holds the RAG chain instance created after a PDF is uploaded and indexed, or basically the RAG pipeline
